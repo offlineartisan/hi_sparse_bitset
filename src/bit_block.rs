@@ -232,6 +232,12 @@ impl BitBlock for wide::u64x2{
         (array[0] | array[1]) == 0
     }
 
+    #[inline]
+    fn count_ones(&self) -> usize {
+        let [w0, w1] = self.to_array();
+        (w0.count_ones() + w1.count_ones()) as usize
+    }
+
     type BitsIter = ArrayBitQueue<u64, 2>;
     #[inline]
     fn into_bits_iter(self) -> Self::BitsIter {
@@ -286,6 +292,18 @@ impl BitBlock for wide::u64x4{
         wide::u64x4::ZERO
     }
 
+    #[inline]
+    fn is_zero(&self) -> bool {
+        let a = self.as_array();
+        ((a[0] | a[1]) | (a[2] | a[3])) == 0
+    }
+
+    #[inline]
+    fn count_ones(&self) -> usize {
+        let [w0, w1, w2, w3] = self.to_array();
+        ((w0.count_ones() + w1.count_ones()) + (w2.count_ones() + w3.count_ones())) as usize
+    }
+
     type BitsIter = ArrayBitQueue<u64, 4>;
     #[inline]
     fn into_bits_iter(self) -> Self::BitsIter {
@@ -338,6 +356,20 @@ impl BitBlock for wide::u64x8{
     #[inline]
     fn zero() -> Self {
         wide::u64x8::ZERO
+    }
+
+    #[inline]
+    fn is_zero(&self) -> bool {
+        let a = self.as_array();
+        (((a[0] | a[1]) | (a[2] | a[3])) | ((a[4] | a[5]) | (a[6] | a[7]))) == 0
+    }
+
+    #[inline]
+    fn count_ones(&self) -> usize {
+        let [w0, w1, w2, w3, w4, w5, w6, w7] = self.to_array();
+        let lo = (w0.count_ones() + w1.count_ones()) + (w2.count_ones() + w3.count_ones());
+        let hi = (w4.count_ones() + w5.count_ones()) + (w6.count_ones() + w7.count_ones());
+        (lo + hi) as usize
     }
 
     type BitsIter = ArrayBitQueue<u64, 8>;

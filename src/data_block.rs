@@ -141,6 +141,25 @@ impl<Block: BitBlock> Iterator for DataBlockIter<Block>{
             ControlFlow::Continue(())
         });
     }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.bit_block_iter.count_ones()
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        let mut acc = Some(init);
+        let _ = self.traverse(|index| -> ControlFlow<()> {
+            let v = unsafe { acc.take().unwrap_unchecked() };
+            acc = Some(f(v, index));
+            ControlFlow::Continue(())
+        });
+        unsafe { acc.unwrap_unchecked() }
+    }
 }
 
 #[cfg(feature = "serde")]

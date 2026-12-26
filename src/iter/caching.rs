@@ -230,12 +230,15 @@ where
         // compiler SHOULD be able to detect and opt-out this branch away for
         // traverse() after new() call.
         if self.level0_index != usize::MAX{
-            let level0_index = self.level0_index;
+            let level0_offset = self.level0_index << (
+                <<T as BitSetBase>::Conf as Config>::DataBitBlock::SIZE_POT_EXPONENT
+                + <<T as BitSetBase>::Conf as Config>::Level1BitBlock::SIZE_POT_EXPONENT
+            );
 
             let level1_iter = unsafe{ core::ptr::read(&self.level1_iter) };
             let ctrl = level1_iter.traverse(
                 |level1_index| level1_mask_traverse_fn::<T, _, _>(
-                    level0_index, level1_index, &self.level1_block_data, |b| f(b)
+                    level0_offset, level1_index, &self.level1_block_data, |b| f(b)
                 )
             );
             if let Some(e) = ctrl.break_value() {
@@ -313,6 +316,20 @@ where
             f(block);
             ControlFlow::Continue(())
         });
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        let mut acc = Some(init);
+        let _ = self.traverse(|block| -> ControlFlow<()> {
+            let v = unsafe { acc.take().unwrap_unchecked() };
+            acc = Some(f(v, block));
+            ControlFlow::Continue(())
+        });
+        unsafe { acc.unwrap_unchecked() }
     }
 }
 
@@ -450,7 +467,10 @@ where
         // See BlockIter::traverse comments.
 
         if self.block_iter.level0_index != usize::MAX{
-            let level0_index = self.block_iter.level0_index;
+            let level0_offset = self.block_iter.level0_index << (
+                <<T as BitSetBase>::Conf as Config>::DataBitBlock::SIZE_POT_EXPONENT
+                + <<T as BitSetBase>::Conf as Config>::Level1BitBlock::SIZE_POT_EXPONENT
+            );
 
             // 1. traverse data block
             let ctrl = self.data_block_iter.traverse(|i| f(i));
@@ -462,7 +482,7 @@ where
             let level1_iter = unsafe{ core::ptr::read(&self.block_iter.level1_iter) };
             let ctrl = level1_iter.traverse(
                 |level1_index| level1_mask_traverse_fn::<T, _, _>(
-                    level0_index, level1_index, &self.block_iter.level1_block_data,
+                    level0_offset, level1_index, &self.block_iter.level1_block_data,
                     |b| b.traverse(|i| f(i))
                 )
             );
@@ -516,12 +536,35 @@ where
             ControlFlow::Continue(())
         });
     }
+
+    #[inline]
+    fn count(self) -> usize {
+        let mut count = self.data_block_iter.bit_block_iter.count_ones();
+        self.block_iter.for_each(|block| {
+            count += block.len();
+        });
+        count
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        let mut acc = Some(init);
+        let _ = self.traverse(|index| -> ControlFlow<()> {
+            let v = unsafe { acc.take().unwrap_unchecked() };
+            acc = Some(f(v, index));
+            ControlFlow::Continue(())
+        });
+        unsafe { acc.unwrap_unchecked() }
+    }
 }
 
 
 #[inline]
 fn level1_mask_traverse_fn<S, F, B>(
-    level0_index: usize,
+    level0_offset: usize,
     level1_index: usize,
     level1_block_data: &MaybeUninit<S::Level1BlockData>,
     mut f: F
@@ -535,9 +578,7 @@ where
     };
 
     let block_start_index =
-        data_block_start_index::<<S as BitSetBase>::Conf>(
-            level0_index, level1_index
-        );
+        level0_offset + (level1_index << <<S as BitSetBase>::Conf as Config>::DataBitBlock::SIZE_POT_EXPONENT);
 
     f(DataBlock{ start_index: block_start_index, bit_block: data_mask })
 }
@@ -561,7 +602,12 @@ where
         level1_mask
     };
 
+    let level0_offset = level0_index << (
+        <<S as BitSetBase>::Conf as Config>::DataBitBlock::SIZE_POT_EXPONENT
+        + <<S as BitSetBase>::Conf as Config>::Level1BitBlock::SIZE_POT_EXPONENT
+    );
+
     level1_mask.traverse_bits(|level1_index|{
-        level1_mask_traverse_fn::<S, _, B>(level0_index, level1_index, level1_blocks, |b| f(b))
+        level1_mask_traverse_fn::<S, _, B>(level0_offset, level1_index, level1_blocks, |b| f(b))
     })
 }

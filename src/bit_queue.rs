@@ -58,6 +58,9 @@ pub trait BitQueue: Iterator<Item = usize> + Clone {
     /// Current index. Equals len - if iteration finished.
     fn current(&self) -> usize;
 
+    /// Number of remaining set bits in this queue.
+    fn count_ones(&self) -> usize;
+
     fn traverse<F, B>(self, f: F) -> ControlFlow<B>
     where
         F: FnMut(usize) -> ControlFlow<B>;
@@ -115,6 +118,11 @@ where
     }
 
     #[inline]
+    fn count_ones(&self) -> usize {
+        self.bit_block_iter.len()
+    }
+
+    #[inline]
     fn traverse<F, B>(self, f: F) -> ControlFlow<B> 
     where
         F: FnMut(usize) -> ControlFlow<B> 
@@ -140,6 +148,25 @@ where
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         self.bit_block_iter.next()
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.bit_block_iter.len()
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        let mut acc = Some(init);
+        let _ = self.traverse(|i| -> ControlFlow<()> {
+            let v = unsafe { acc.take().unwrap_unchecked() };
+            acc = Some(f(v, i));
+            ControlFlow::Continue(())
+        });
+        unsafe { acc.unwrap_unchecked() }
     }
 }
 
@@ -265,6 +292,15 @@ where
     }
 
     #[inline]
+    fn count_ones(&self) -> usize {
+        let mut sum = self.bit_block_iters[0].len();
+        for i in (self.bit_block_index + 1)..N {
+            sum += unsafe { self.bit_block_iters.get_unchecked(i) }.len();
+        }
+        sum
+    }
+
+    #[inline]
     fn traverse<F, B>(mut self, mut f: F) -> ControlFlow<B>
     where
         F: FnMut(usize) -> ControlFlow<B>
@@ -326,5 +362,24 @@ where
             f(i);
             ControlFlow::Continue(())
         });
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.count_ones()
+    }
+
+    #[inline]
+    fn fold<B, F>(self, init: B, mut f: F) -> B
+    where
+        F: FnMut(B, Self::Item) -> B,
+    {
+        let mut acc = Some(init);
+        let _ = self.traverse(|i| -> ControlFlow<()> {
+            let v = unsafe { acc.take().unwrap_unchecked() };
+            acc = Some(f(v, i));
+            ControlFlow::Continue(())
+        });
+        unsafe { acc.unwrap_unchecked() }
     }
 }

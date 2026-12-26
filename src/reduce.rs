@@ -180,30 +180,39 @@ where
     /*const*/ let never_empty = Op::HIERARCHY_OPERANDS_CONTAIN_RESULT;
 
     // Overwrite only non-empty blocks.
-    let mut state_index = 0;
-    let mut index = 0;
-    let mask =
-        sets.clone()
-        .map(|set|{
-            let (level1_mask, is_not_empty) = set.init_level1_block_data(
-                &mut *state_ptr.add(state_index),
-                &mut *level1_block_data_array_ptr.add(index),
-                level0_index
-            );
+    let mut iter = sets.clone();
+    let first_set = iter.next().unwrap_unchecked();
+    let (mut mask, first_not_empty) = first_set.init_level1_block_data(
+        &mut *state_ptr,
+        &mut *level1_block_data_array_ptr,
+        level0_index
+    );
+    let mut state_index = 1;
+    let mut index = if never_empty {
+        assume!(first_not_empty);
+        1
+    } else {
+        first_not_empty as usize
+    };
 
-            if never_empty {
-                assume!(is_not_empty);
-                index += 1;
-                state_index = index;
-            } else {
-                index += is_not_empty as usize;
-                state_index += 1;
-            }
+    for set in iter {
+        let (level1_mask, is_not_empty) = set.init_level1_block_data(
+            &mut *state_ptr.add(state_index),
+            &mut *level1_block_data_array_ptr.add(index),
+            level0_index
+        );
 
-            level1_mask
-        })
-        .reduce(Op::hierarchy_op)
-        .unwrap_unchecked();
+        if never_empty {
+            assume!(is_not_empty);
+            index += 1;
+            state_index = index;
+        } else {
+            index += is_not_empty as usize;
+            state_index += 1;
+        }
+
+        mask = Op::hierarchy_op(mask, level1_mask);
+    }
 
     let is_not_empty =
         if never_empty {
@@ -227,20 +236,23 @@ where
     Set: LevelMasksIterExt,
 {
     unsafe{
-        let res = slice.iter()
-            .map(|set_level1_blocks|
-                <Set as LevelMasksIterExt>::data_mask_from_block_data(
+        if let Some((first, rest)) = slice.split_first() {
+            let mut acc = <Set as LevelMasksIterExt>::data_mask_from_block_data(
+                first, level1_index
+            );
+            for set_level1_blocks in rest {
+                let next = <Set as LevelMasksIterExt>::data_mask_from_block_data(
                     set_level1_blocks, level1_index
-                )
-            )
-            .reduce(Op::data_op);
-
-        if Op::HIERARCHY_OPERANDS_CONTAIN_RESULT {
+                );
+                acc = Op::data_op(acc, next);
+            }
+            acc
+        } else if Op::HIERARCHY_OPERANDS_CONTAIN_RESULT {
             // level1_blocks can not be empty, since then -
             // level1 mask will be empty, and there will be nothing to iterate.
-            res.unwrap_unchecked()
+            core::hint::unreachable_unchecked()
         } else {
-            res.unwrap_or_else(||<<Set::Conf as Config>::DataBitBlock as crate::BitBlock>::zero())
+            <<Set::Conf as Config>::DataBitBlock as crate::BitBlock>::zero()
         }
     }
 }
